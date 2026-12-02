@@ -9,7 +9,7 @@ const CONFIG = {
   FEED_IN: 0.05,          // $/kWh typical business feed-in credit
   FIXED_SHARE: 0.15,      // share of a bill that is supply/fixed charges, not usage
   CYCLES: 300,            // battery cycles per year assumed
-  APR: 8.0                // example business-loan rate, % p.a. Not an offer; lenders set the real rate
+  APR: 7.0                // fixed example business-loan rate, % p.a. Not an offer; lower rates may be available, lenders set the real rate
 };
 
 // zone = postcode zone rating (MWh per kW per year) for the capital; rate = typical small-business blended $/kWh
@@ -128,22 +128,26 @@ function renderCalc(form, out){
     state: val(form,'state'), bill: +val(form,'bill') || 0, period: val(form,'period'),
     hours: val(form,'hours'), solar: +val(form,'solar') || 0, roof: val(form,'roof'),
     scope: val(form,'scope'), when: val(form,'when'), rate: (+val(form,'rate') || 0) / 100,
-    term: +val(form,'term') || 0, apr: val(form,'apr') === '' ? CONFIG.APR : +val(form,'apr')
+    term: +val(form,'term') || 0, apr: CONFIG.APR
   };
   if (!i.bill){ out.innerHTML = '<p class="sub">Enter your power bill to see an estimate.</p>'; return; }
   const e = estimate(i);
   let fin = null;
   const pct = x => Math.max(0, Math.min(100, x / e.gross * 100)).toFixed(1) + '%';
   out.innerHTML = `
-    <p style="font-weight:600;color:var(--soft)">Estimated saving per year</p>
+    <p style="font-weight:600;color:var(--soft)">Estimated bill saving per year (before finance)</p>
     <div class="big">${money(e.save)}</div>
     <p class="hint">Payback about ${e.payback ? e.payback.toFixed(1) : '–'} years on an indicative ${e.solarKW ? e.solarKW + ' kW solar + ' : ''}${e.battKWh} kWh battery, installed ${e.window}.</p>
     ${i.term ? (() => { const f = finance(e, i.apr, i.term); const mx = Math.max(f.today, f.withLoan, 1); const bar = (lbl, v, col, sub) => `<div class="mrow"><div class="mlbl"><span>${lbl}</span><b>${money(v)}<small>/mo</small></b></div><div class="mtrack"><div style="width:${(v/mx*100).toFixed(1)}%;background:${col}"></div></div>${sub ? `<p class="hint">${sub}</p>` : ''}</div>`;
       fin = f; return `<div class="fin">
       <h3>${f.diff >= 0 ? `Swap the bill, keep the asset: about ${money(f.diff)} a month less than today` : `Financed, it costs about ${money(-f.diff)} a month more than today, at first`}</h3>
-      ${bar('Your bill today', f.today, '#8aa0b5')}
-      ${bar(`With finance, years 1 to ${f.years}`, f.withLoan, f.diff >= 0 ? '#13a3a8' : '#f5a524', `New bill ${money(f.after)} + repayment ${money(f.pay)} on ${money(e.net)} over ${f.years} years at ${f.apr}% p.a.`)}
-      ${bar(`After year ${f.years}: loan paid off, you own the system`, f.after, '#0f2a4a')}
+      ${bar('Your bill today (incl. GST)', f.today, '#8aa0b5')}
+      ${bar(`Monthly cost with finance, years 1 to ${f.years}`, f.withLoan, f.diff >= 0 ? '#13a3a8' : '#f5a524', `New bill ${money(f.after)} + loan repayment ${money(f.pay)} on ${money(e.net)} over ${f.years} years at ${f.apr}% p.a. (example rate). Lower rates may be available: ask your installer about finance options.`)}
+      ${bar(`Monthly cost after year ${f.years}: loan paid off, you own the system`, f.after, '#0f2a4a')}
+      <div class="kv">
+        <span class="tot">${f.diff >= 0 ? 'Estimated net saving' : 'Estimated extra cost'}, years 1 to ${f.years}</span><span class="tot">${money(Math.abs(f.diff))}/mo</span>
+        <span>Estimated net saving after year ${f.years}</span><span>${money(f.today - f.after)}/mo</span>
+      </div>
       ${f.diff < 0 ? `<p class="hint">Try a longer term, or ask about demand charges in the Bill Audit; they often add savings this estimate leaves out.</p>` : ''}
       </div>`; })() : ''}
     <div class="strip" role="img" aria-label="Rebates ${money(e.rebates)} of a ${money(e.gross)} system">
@@ -164,13 +168,14 @@ function renderCalc(form, out){
       <li>Prices assumed: solar $1,100/kW (≤100 kW) or $1,000/kW above; battery $750 per usable kWh. Real quotes vary ±15% or more.</li>
       <li>STCs valued at $${CONFIG.STC_PRICE} each. Battery STC factor ${BATT_FACTOR[val(form,'when')]} per usable kWh, tiered 100/60/15% at 14 and 28 kWh, first 50 kWh only.</li>
       <li>Battery does ${CONFIG.CYCLES} cycles a year at 90% efficiency, charged first from spare solar (worth your rate minus a ${CONFIG.FEED_IN*100}c feed-in), then off-peak grid (worth 30% of your rate).</li>
-      <li>Finance: monthly repayment on the after-rebate price (ex GST) at the rate and term you choose, $0 upfront. The ${CONFIG.APR}% default is an example only; your lender sets the real rate, fees and approval. Not a credit offer. GST and tax treatment: ask your accountant.</li>
+      <li>Finance: monthly repayment on the after-rebate price (ex GST) over the term you choose, at a ${CONFIG.APR}% p.a. example rate, $0 upfront. Lower rates may be available; your lender sets the real rate, fees and approval. Not a credit offer. GST and tax treatment: ask your accountant.</li>
       <li>The new bill assumes today's prices stay the same. If prices rise, the gap in your favour gets bigger.</li>
       <li>Not included: demand-charge savings, loan fees, tariff changes, depreciation. The free Bill Audit checks these from your actual bill.</li>
     </ul></details>
     <a class="btn cta" style="width:100%;margin-top:18px" href="audit.html">Get my free Bill Audit</a>`;
   store.set('calc', {state:i.state, bill:i.bill, period:i.period, estSave:Math.round(e.save), estRebates:Math.round(e.rebates), system:`${e.solarKW}kW solar + ${e.battKWh}kWh battery`,
-    monthToday: fin && Math.round(fin.today), monthFinanced: fin && Math.round(fin.withLoan), term: fin && fin.years, apr: fin && fin.apr});
+    monthToday: fin && Math.round(fin.today), monthFinanced: fin && Math.round(fin.withLoan), monthAfter: fin && Math.round(fin.after),
+    netSaving: fin && Math.round(fin.diff), netAfter: fin && Math.round(fin.today - fin.after), term: fin && fin.years, apr: fin && fin.apr});
 }
 
 const calcForm = $('#calc-form');
@@ -258,10 +263,10 @@ if (lead){
   if (calc.state && lead.elements.state) lead.elements.state.value = calc.state;
   if (q.get('state') && lead.elements.state) lead.elements.state.value = q.get('state').toUpperCase();
   const set = (n, v) => { if (lead.elements[n] && v != null) lead.elements[n].value = v; };
-  set('est_saving', calc.estSave); set('est_month_today', calc.monthToday); set('est_month_financed', calc.monthFinanced); set('est_finance', calc.term ? calc.term + ' yrs @ ' + calc.apr + '%' : ''); set('est_rebates', calc.estRebates); set('est_system', calc.system);
+  set('est_saving', calc.estSave); set('est_month_today', calc.monthToday); set('est_month_financed', calc.monthFinanced); set('est_finance', calc.term ? calc.term + ' yrs @ ' + calc.apr + '% p.a.' : ''); set('est_month_after', calc.monthAfter); set('est_net_saving', calc.netSaving); set('est_net_after', calc.netAfter); set('est_rebates', calc.estRebates); set('est_system', calc.system);
   ['utm_source','utm_medium','utm_campaign','utm_term','utm_content','gclid','fbclid'].forEach(k => set(k, q.get(k) || ''));
   set('landing_page', document.referrer || '');
-  if (calc.estSave) $('#prefill').innerHTML = `From your estimate: about <b>${money(calc.estSave)}</b> a year saved and <b>${money(calc.estRebates)}</b> in rebates on a ${calc.system}.${calc.monthFinanced ? ` Financed over ${calc.term} years: about <b>${money(calc.monthFinanced)}</b> a month against <b>${money(calc.monthToday)}</b> today.` : ''} The audit checks this against your actual bill.`;
+  if (calc.estSave) $('#prefill').innerHTML = `From your estimate: about <b>${money(calc.estSave)}</b> a year saved and <b>${money(calc.estRebates)}</b> in rebates on a ${calc.system}.${calc.monthFinanced ? ` Financed over ${calc.term} years at a ${calc.apr}% example rate: about <b>${money(calc.monthFinanced)}</b> a month all-in against <b>${money(calc.monthToday)}</b> today${calc.netSaving > 0 ? `, an estimated net saving of <b>${money(calc.netSaving)}</b> a month` : ''}.` : ''} The audit checks this against your actual bill.`;
   else $('#prefill').hidden = true;
 
   // lead grade from the five quality checks

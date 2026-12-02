@@ -49,6 +49,29 @@ const shell = (inner, footer) => `<!doctype html><html><body style="margin:0;bac
 <tr><td style="padding:14px 26px;background:${BRAND.bg};font-size:12px;color:${BRAND.soft}">${footer}</td></tr>
 </table></td></tr></table></body></html>`;
 
+// Estimate rows: bill saving before finance, all-in monthly cost with finance, and net saving.
+function estimateRows(d) {
+  const num = v => (v === '' || v == null || isNaN(+v)) ? null : +v;
+  const today = num(d.est_month_today), financed = num(d.est_month_financed), saving = num(d.est_saving);
+  const term = parseInt(d.est_finance, 10) || null;
+  const after = num(d.est_month_after) ?? (today != null && saving != null ? Math.max(0, today - saving / 12) : null);
+  const net = num(d.est_net_saving) ?? (today != null && financed != null ? today - financed : null);
+  const netAfter = num(d.est_net_after) ?? (today != null && after != null ? today - after : null);
+  const yrs = term ? `, years 1\u2013${term}` : '';
+  const financedText = financed == null ? '' :
+    `${money(financed)} a month` + (after != null
+      ? `<div style="font-weight:400;font-size:13px;color:${BRAND.soft};margin-top:2px">New bill ${money(after)} + loan repayment ${money(financed - after)}. ${esc(d.est_finance)}, example rate; lower rates may be available.</div>`
+      : ` (${esc(d.est_finance)}, example rate)`);
+  return [
+    row('Suggested system', esc(d.est_system)), row('Rebates estimated', money(d.est_rebates)),
+    row('Bill saving per year (before finance)', money(d.est_saving)),
+    row('Monthly bill today (incl. GST)', money(d.est_month_today)),
+    row(`Monthly cost with finance${yrs}`, financedText),
+    row(net != null && net < 0 ? `Estimated extra cost${yrs}` : `Estimated net saving${yrs}`, net != null && financed != null ? `${money(Math.abs(net))} a month` : ''),
+    row('Estimated net saving after the loan', netAfter != null && financed != null ? `${money(netAfter)} a month` : '')
+  ];
+}
+
 function customerBlocks(d, bill) {
   const st = d.state ? `${STATES[d.state] || d.state} ${esc(d.postcode)}` : esc(d.postcode);
   return [
@@ -66,11 +89,7 @@ function customerBlocks(d, bill) {
       row('Interested in', esc(d.interest)), row('Install timing', esc(TIMES[d.timeframe] || d.timeframe)),
       row('How they would pay', esc(d.pay_pref))
     ]),
-    section("Estimate they saw on powerpair.io (indicative, not a quote)", [
-      row('Suggested system', esc(d.est_system)), row('Rebates estimated', money(d.est_rebates)),
-      row('Saving per year', money(d.est_saving)), row('Monthly bill today', money(d.est_month_today)),
-      row('Monthly with finance', d.est_month_financed ? `${money(d.est_month_financed)} (${esc(d.est_finance)}, example rate)` : '')
-    ])
+    section("Estimate they saw on powerpair.io (indicative, not a quote)", estimateRows(d))
   ].join('');
 }
 
@@ -93,7 +112,7 @@ function leadEmail(d, bill, created) {
   ])}
   <p style="margin:24px 0 0;font-size:14px;color:${BRAND.soft}">Hit reply to email ${esc(d.name || 'the customer')} directly.</p>`;
   return {
-    subject: `[${d.lead_grade || 'C'}] Bill Audit · ${d.business || d.name} · ${[d.state, d.postcode].filter(Boolean).join(' ')}${quote ? ' · QUOTE REQUESTED' : ''}`,
+    subject: `[${d.lead_grade || 'C'}] Bill Audit · ${d.business || d.name} · ${[d.state, d.postcode].filter(Boolean).join(' ')}${quote ? ' · QUOTE REQUESTED' : ''}${bill || d.nmi ? '' : ' · BILL TO FOLLOW'}`,
     html: shell(inner, 'Internal lead notification from the powerpair.io Bill Audit form. Contains lead-source data; do not forward this version.'),
     reply_to: d.email || undefined
   };
@@ -103,14 +122,14 @@ function installerEmail(d, bill, created) {
   const inner = `
   <p style="margin:0 0 6px;font-size:13px;color:${BRAND.soft}">Customer introduction from PowerPair</p>
   <h1 style="margin:0 0 10px;font-size:24px">${esc(d.business || d.name)} · ${esc(STATES[d.state] || d.state)} ${esc(d.postcode)}</h1>
-  <p style="margin:0 0 4px;font-size:15px;line-height:1.5">This business owner completed a PowerPair Bill Audit and asked to be introduced to one accredited installer for a firm quote. ${bill ? 'Their power bill is attached.' : ''}</p>
+  <p style="margin:0 0 4px;font-size:15px;line-height:1.5">This business owner completed a PowerPair Bill Audit and asked to be introduced to one accredited installer for a firm quote. ${bill ? 'Their power bill is attached.' : 'Their power bill has not been uploaded yet.'}</p>
   <div style="background:${BRAND.bg};border-radius:10px;padding:12px 14px;margin:14px 0 0;font-size:14px;line-height:1.5">
     <b>Next step:</b> please contact ${esc(d.name)} within one business day and confirm to PowerPair once you have. Rebate figures below are PowerPair's indicative estimate; your site assessment and quote are the final word.
   </div>
   ${customerBlocks(d, bill)}
   <p style="margin:22px 0 0;font-size:13px;color:${BRAND.soft}">Consent: the customer agreed on ${esc(when(created))} to their details being shared with one installer for a quote. Please use them only for this enquiry.</p>`;
   return {
-    subject: `Customer introduction: ${d.business || d.name}, ${[d.state, d.postcode].filter(Boolean).join(' ')} (PowerPair)`,
+    subject: `Customer introduction: ${d.business || d.name}, ${[d.state, d.postcode].filter(Boolean).join(' ')} (PowerPair)${bill || d.nmi ? '' : ' · bill to follow'}`,
     html: shell(inner, 'Introduced by PowerPair · powerpair.io · One vetted installer, not four sales calls.')
   };
 }
