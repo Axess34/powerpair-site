@@ -23,9 +23,11 @@ const STATES = {
   ACT:{name:'Australian Capital Territory',zone:1.382,rate:0.26},
   NT:{name:'Northern Territory',zone:1.536,rate:0.28}
 };
-// federal battery STC factor by install window
-const BATT_FACTOR = {'2026':6.8,'2027a':5.7,'2027b':5.2};
-const WINDOW_LABEL = {'2026':'by 31 Dec 2026','2027a':'Jan to Jun 2027','2027b':'Jul to Dec 2027'};
+// federal battery STC factor and tiers by install window (CER, changes announced 11 Dec 2026, subject to regulations)
+const BATT_FACTOR = {'2026':6.8,'2027a':5.7,'2027m':5.7,'2027b':5.0};
+// [tier-2 share for 14 kWh+, usable kWh cap]
+const BATT_TIERS = {'2026':[0.6,50],'2027a':[0.6,50],'2027m':[0.3,50],'2027b':[0.3,25]};
+const WINDOW_LABEL = {'2026':'by 31 Dec 2026','2027a':'Jan to Feb 2027','2027m':'March 2027','2027b':'from April 2027'};
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -50,9 +52,10 @@ function finance(e, apr, years){
   const withLoan = after + pay;
   return {today, after, pay, withLoan, diff: today - withLoan, total: pay * years * 12, years, apr};
 }
-function batteryStcs(usable, factor){
-  const t1 = Math.min(usable, 14), t2 = Math.min(Math.max(usable - 14, 0), 14), t3 = Math.min(Math.max(usable - 28, 0), 22);
-  return Math.floor((t1 + t2 * 0.6 + t3 * 0.15) * factor);
+function batteryStcs(usable, factor, tier2 = 0.6, cap = 50){
+  const u = Math.min(usable, cap);
+  const t1 = Math.min(u, 14), t2 = Math.min(Math.max(u - 14, 0), 14), t3 = Math.min(Math.max(u - 28, 0), 22);
+  return Math.floor((t1 + t2 * tier2 + t3 * 0.15) * factor);
 }
 
 function estimate(i){
@@ -88,7 +91,7 @@ function estimate(i){
   const nominal = battKWh / 0.9;
   if (!hasSolarAfter) notes.push('The federal battery rebate needs solar on site (new or existing). Add solar to qualify.');
   else if (nominal > 100) notes.push('Batteries over 100 kWh nominal get no federal battery rebate. In NSW the state discount still applies.');
-  else battReb = batteryStcs(battKWh, BATT_FACTOR[i.when] || 5.7) * CONFIG.STC_PRICE;
+  else { const [t2, cap] = BATT_TIERS[i.when] || [0.6, 50]; battReb = batteryStcs(battKWh, BATT_FACTOR[i.when] || 5.7, t2, cap) * CONFIG.STC_PRICE; }
 
   // state schemes
   let stateReb = 0, stateName = '';
@@ -166,7 +169,7 @@ function renderCalc(form, out){
       <li>${Math.round(e.dayShare*100)}% of use assumed in daylight for your operating hours.</li>
       <li>Solar sized to about 60% of annual use, capped by roof; ${e.st.zone} MWh per kW per year (capital-city zone rating).</li>
       <li>Prices assumed: solar $1,100/kW (≤100 kW) or $1,000/kW above; battery $750 per usable kWh. Real quotes vary ±15% or more.</li>
-      <li>STCs valued at $${CONFIG.STC_PRICE} each. Battery STC factor ${BATT_FACTOR[val(form,'when')]} per usable kWh, tiered 100/60/15% at 14 and 28 kWh, first 50 kWh only.</li>
+      <li>STCs valued at $${CONFIG.STC_PRICE} each. Battery STC factor ${BATT_FACTOR[val(form,'when')]} per usable kWh, ${({'2027m':'tiered 100/30/15% at 14 and 28 kWh, first 50 kWh only','2027b':'100% to 14 kWh, 30% from 14 to 25 kWh, first 25 kWh only (factor estimated; it now drops every quarter)'})[val(form,'when')] || 'tiered 100/60/15% at 14 and 28 kWh, first 50 kWh only'}. 2027 changes announced 11 Dec 2026, subject to regulations.</li>
       <li>Battery does ${CONFIG.CYCLES} cycles a year at 90% efficiency, charged first from spare solar (worth your rate minus a ${CONFIG.FEED_IN*100}c feed-in), then off-peak grid (worth 30% of your rate).</li>
       <li>Finance: monthly repayment on the after-rebate price (ex GST) over the term you choose, at a ${CONFIG.APR}% p.a. example rate, $0 upfront. Lower rates may be available; your lender sets the real rate, fees and approval. Not a credit offer. GST and tax treatment: ask your accountant.</li>
       <li>The new bill assumes today's prices stay the same. If prices rise, the gap in your favour gets bigger.</li>
@@ -202,7 +205,7 @@ function schemes(a){
   if (batt){
     if (!solarSoon) out.push(['Federal battery rebate (Cheaper Home Batteries)','m','Needs solar on site. Add solar with the battery, or it won\'t qualify.']);
     else if (size === 'xl') out.push(['Federal battery rebate (Cheaper Home Batteries)','n','Batteries over 100 kWh nominal get no federal battery rebate.']);
-    else out.push(['Federal battery rebate (Cheaper Home Batteries)','y','Homes and small businesses with solar, batteries 5 to 100 kWh. Taken off your quote by the installer. Steps down on 1 Jan 2027 and again 1 Jul 2027.']);
+    else out.push(['Federal battery rebate (Cheaper Home Batteries)','y','Homes and small businesses with solar, batteries 5 to 100 kWh. Taken off your quote by the installer. Steps down 1 Jan 2027, cut for 14 kWh+ from 1 Mar 2027, and from 1 Apr 2027 only the first 25 kWh counts. Ends 2029.']);
   }
   if (a.plan !== 'batt') out.push(['Federal solar rebate (STCs)','y','Applies to new solar, now up to 1 MW. For systems up to 100 kW it drops from 5 to 4 years of certificates on 1 Jan 2027.']);
   if (st === 'NSW' && batt){
